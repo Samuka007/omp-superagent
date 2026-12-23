@@ -70,7 +70,7 @@ bun run sa tickets
 
 在 `.state/wechat-kf.json` 增加 `"replyVia":"feishu"`，加载时会核对 `lark-cli` 的登录用户与 `.state/feishu-replies.json` 绑定的 `owner`。微信仍负责收材料和指令，机器人把确认和结果直接发到该主人的飞书私聊。微信会话处于人工排队状态时也可使用；无需在微信发「查结果」。省略 `replyVia` 时默认走微信。更改配置后重新加载来源，原有待发消息不会改投给新收件人。
 
-普通微信文本（包括问句）会先存为材料。收到材料且本轮还没有指令时，机器人会在飞书私聊提示如何派单，连续转发时一分钟内合并提示。直接提问可以发 `指令：这个渠道好了吗？`。
+收到材料且本轮还没有请求时，机器人会在飞书私聊提示如何使用，连续转发时一分钟内合并提示。
 
 如果仅企微 API 需要通过固定代理出站，可在运行时环境里设置 `OMP_SA_WECHAT_KF_PROXY`，并将该代理的实际出口 IP 加入企微可信 IP。
 
@@ -92,4 +92,4 @@ bun run sa status
 
 服务日志出现 `callback_ready` 表示已连通通知端点。企微推送客服事件后，运行时携带事件令牌按游标立即拉取，成功时记录 `callback_synced`。正常连接时每约 5 分钟补拉一次；通知断线时恢复轮询并自动重连。
 
-在客服会话转发一条无敏感内容的记录，单独发 `指令：总结刚才的记录`，验证结果回到这个微信会话。若[回复窗口或条数额度](https://developer.work.weixin.qq.com/document/path/94700)用完，结果留在原出站队列；回到同一会话发 `查结果` 重新领取。通常一条纯文本可直接转发，超过平台的 2048 UTF-8 字节时分条发回。切换凭据时先 `bun run sa unload wechat-kf`，更新文件后再 `bun run sa load wechat-kf`。
+在客服会话合并转发一组无敏感内容的记录，单独发 `总结刚才的记录`，验证结果回到配置的会话。若微信[回复窗口或条数额度](https://developer.work.weixin.qq.com/document/path/94700)用完，结果留在原出站队列；回到同一会话发 `查结果` 重新领取。通常一条纯文本可直接转发，超过平台的 2048 UTF-8 字节时分条发回。切换凭据时先 `bun run sa unload wechat-kf`，更新文件后再 `bun run sa load wechat-kf`。
