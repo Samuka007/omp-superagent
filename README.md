@@ -8,7 +8,7 @@
 - 启动运行时的终端需要在 `PATH` 中找到支持 `--session-id` 的 OMP（例如 19.7.0）和 Tern，并能通过 `tern ls --json` 连接正在运行的 Tern。先确认 OMP 已配置模型、可以对话。Tern 需要有一个名为 `sa-main` 的会话；首次使用时运行 `tern new session sa-main` 创建它。
 - 飞书为可选接入，需要已配置并登录的 `lark-cli` 和启用了 `im.message.receive_v1` 的飞书机器人。
 
-选一个专用目录作为工作区，把本仓库克隆为其中的 `omp-superagent/`。运行时会以它的上一级目录作为 OMP 工作区，并在该目录下写入 `.state/`。在工作区根目录执行：
+把 `omp-superagent/` 和 `dsh-superagent-prototype/` 放在同一父目录下。在该父目录执行：
 
 ```sh
 git clone https://github.com/deepseek-ai/dsh-superagent-prototype.git
@@ -19,6 +19,12 @@ bun run check
 ```
 
 `omp-superagent` 直接引用同级仓库的 TypeScript 源码。保留 `dsh-superagent-prototype/` 这个目录名和上述版本即可；无需构建或启动它。
+
+OMP 工作区默认为 `omp-superagent` 仓库根目录。要改用其他目录，在启动运行时和执行 `sa` 命令时都设置 `OMP_SA_WORKSPACE`。该配置支持绝对路径；相对路径以仓库根目录为基准。日常从仓库根目录运行时，可以把配置写进本地 `.env`。例如，已有实例要继续使用父目录和其中的 `.state/`，在仓库的 `.env` 中加入：
+
+```dotenv
+OMP_SA_WORKSPACE=..
+```
 
 ## 本地启动
 
