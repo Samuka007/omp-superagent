@@ -1,4 +1,5 @@
 import { open } from 'node:fs/promises';
+import { setTimeout as sleep } from 'node:timers/promises';
 import { z } from 'zod';
 
 export const pollInterval = 30_000;
@@ -34,31 +35,40 @@ export class KfApiError extends Error {
   constructor(readonly code: number) { super(`WeChat KF API error ${code}`); }
 }
 
-async function request(url: URL, signal: AbortSignal, body: object | undefined, fetcher: Fetcher): Promise<unknown> {
-  let payload: unknown;
-  try {
-    const response = await fetcher(url, {
-      signal: AbortSignal.any([signal, AbortSignal.timeout(10_000)]), redirect: 'error',
-      proxy: process.env.OMP_SA_WECHAT_KF_PROXY,
-      ...(body && { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body) }),
-    });
-    if (!response.ok) throw new Error();
-    payload = await response.json();
-  } catch {
-    signal.throwIfAborted();
-    throw new Error('WeChat KF transport failed');
+// Each generation shares one budget across the receiver, sender and all CLI processes.
+// Recheck after sleeping so concurrent waiters never spend the same slot.
+export class KfLimiter {
+  private next = 0;
+  private nextPoll = 0;
+  private readonly cooldown = new Map<string, number>();
+
+  constructor(private readonly now = Date.now,
+    private readonly wait = (ms: number, signal: AbortSignal) => sleep(ms, undefined, { signal })) {}
+
+  async acquire(endpoint: string, unprompted: boolean, signal: AbortSignal) {
+    for (;;) {
+      signal.throwIfAborted();
+      const now = this.now();
+      if ((this.cooldown.get(endpoint) ?? 0) > now) throw new KfApiError(45009);
+      const delay = Math.max(this.next, unprompted ? this.nextPoll : 0) - now;
+      if (delay <= 0) {
+        this.next = now + 200;
+        if (unprompted) this.nextPoll = now + 6000;
+        return;
+      }
+      await this.wait(delay, signal);
+    }
   }
-  const parsed = responseSchema.safeParse(payload);
-  if (!parsed.success) throw new Error('Invalid WeChat KF response');
-  if (parsed.data.errcode !== 0) throw new KfApiError(parsed.data.errcode);
-  return payload;
+
+  limited(endpoint: string) { this.cooldown.set(endpoint, this.now() + 60_000); }
 }
 
 export class KfApi {
   private token?: { value: string; expires: number };
   private refreshing?: Promise<{ value: string; expires: number }>;
 
-  constructor(private readonly config: KfConfig, private readonly signal: AbortSignal, private readonly fetcher: Fetcher = fetch) {}
+  constructor(private readonly config: KfConfig, private readonly signal: AbortSignal,
+    private readonly fetcher: Fetcher = fetch, private readonly limiter = new KfLimiter()) {}
 
   private async accessToken() {
     if (this.token && this.token.expires > Date.now()) return this.token;
@@ -69,17 +79,51 @@ export class KfApi {
     const url = new URL('https://qyapi.weixin.qq.com/cgi-bin/gettoken');
     url.searchParams.set('corpid', this.config.corpId);
     url.searchParams.set('corpsecret', this.config.secret);
-    const result = tokenSchema.safeParse(await request(url, this.signal, undefined, this.fetcher));
+    const result = tokenSchema.safeParse(await this.request(url, undefined, this.signal));
     if (!result.success) throw new Error('Invalid WeChat KF token response');
     const { access_token, expires_in } = result.data;
     return this.token = { value: access_token, expires: Date.now() + Math.max(0, expires_in - 60) * 1000 };
   }
 
-  private async post(endpoint: 'sync_msg' | 'send_msg', body: object, signal: AbortSignal) {
-    const call = async (token: string) => {
-      const url = new URL(`https://qyapi.weixin.qq.com/cgi-bin/kf/${endpoint}`);
+  private async request(url: URL, body: object | undefined, signal: AbortSignal): Promise<unknown> {
+    const endpoint = url.pathname;
+    const media = endpoint.startsWith('/cgi-bin/media/');
+    await this.limiter.acquire(endpoint, endpoint === '/cgi-bin/kf/sync_msg' && !(body && 'token' in body && body.token), signal);
+    let payload: unknown;
+    try {
+      const response = await this.fetcher(url, {
+        signal: AbortSignal.any([signal, AbortSignal.timeout(media ? 60_000 : 10_000)]), redirect: 'error',
+        proxy: process.env.OMP_SA_WECHAT_KF_PROXY,
+        ...(body instanceof FormData ? { method: 'POST', body }
+          : body && { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body) }),
+      });
+      if (response.status === 429) {
+        this.limiter.limited(endpoint);
+        throw new KfApiError(45009);
+      }
+      if (!response.ok) throw new Error();
+      if (media && !body && (response.headers.has('content-disposition') ||
+        !/^(application\/json|text\/plain)/i.test(response.headers.get('content-type') ?? ''))) {
+        return new Response(response.body, { headers: { 'Content-Type': 'application/octet-stream' } });
+      }
+      payload = await response.json();
+    } catch (error) {
+      signal.throwIfAborted();
+      if (error instanceof KfApiError) throw error;
+      throw new Error('WeChat KF transport failed');
+    }
+    if (media && body && payload && typeof payload === 'object' && 'media_id' in payload && !('errcode' in payload)) return payload;
+    const parsed = responseSchema.safeParse(payload);
+    if (!parsed.success) throw new Error('Invalid WeChat KF response');
+    if (parsed.data.errcode === 45009) this.limiter.limited(endpoint);
+    if (parsed.data.errcode !== 0) throw new KfApiError(parsed.data.errcode);
+    return payload;
+  }
+
+  private async authenticated(url: URL, body: object | undefined, signal: AbortSignal) {
+    const call = (token: string) => {
       url.searchParams.set('access_token', token);
-      return request(url, signal, { ...body, open_kfid: this.config.openKfId }, this.fetcher);
+      return this.request(url, body, signal);
     };
     signal.throwIfAborted();
     const token = await this.accessToken();
@@ -92,15 +136,47 @@ export class KfApi {
     }
   }
 
+  /** Private control socket only. Never forward caller-selected hosts, credentials or headers. */
+  async handle(req: Request): Promise<Response> {
+    const { pathname, searchParams } = new URL(req.url);
+    const path = pathname.slice('/kf/'.length);
+    if (path === 'info' && req.method === 'GET') return Response.json({ open_kfid: this.config.openKfId });
+    const bad = () => Response.json({ error: 'Invalid KF request' }, { status: 400 });
+    if (!/^(?:kf\/[a-z0-9_]+(?:\/[a-z0-9_]+)*|media\/(?:get|upload))$/.test(path)
+      || [...searchParams.keys()].some(k => k.toLowerCase() === 'access_token')) return bad();
+    const url = new URL(`https://qyapi.weixin.qq.com/cgi-bin/${path}`);
+    url.search = searchParams.toString();
+    let body: object | undefined;
+    if (req.method === 'POST') {
+      try {
+        if (path === 'media/upload') body = await req.formData();
+        else {
+          const input = await req.json();
+          if (!input || typeof input !== 'object' || Array.isArray(input) || 'access_token' in input) return bad();
+          body = input;
+        }
+      } catch { return bad(); }
+    } else if (req.method !== 'GET') return bad();
+    try {
+      const result = await this.authenticated(url, body, AbortSignal.any([this.signal, req.signal]));
+      return result instanceof Response ? result : Response.json(result);
+    } catch (error) {
+      if (error instanceof KfApiError) return Response.json({ errcode: error.code }, { status: error.code === 45009 ? 429 : 502 });
+      return Response.json({ error: 'WeChat KF request failed' }, { status: 502 });
+    }
+  }
+
   async read(cursor?: string, token?: string) {
-    const result = pageSchema.safeParse(await this.post('sync_msg', {
-      ...(cursor && { cursor }), ...(token && { token }), limit: 1000,
+    const url = new URL('https://qyapi.weixin.qq.com/cgi-bin/kf/sync_msg');
+    const result = pageSchema.safeParse(await this.authenticated(url, {
+      open_kfid: this.config.openKfId, ...(cursor && { cursor }), ...(token && { token }), limit: 1000,
     }, this.signal));
     if (!result.success) throw new Error('Invalid WeChat KF message page');
     return result.data;
   }
 
   async send(userId: string, id: string, content: string, signal: AbortSignal) {
-    await this.post('send_msg', { touser: userId, msgid: id, msgtype: 'text', text: { content } }, signal);
+    const url = new URL('https://qyapi.weixin.qq.com/cgi-bin/kf/send_msg');
+    await this.authenticated(url, { open_kfid: this.config.openKfId, touser: userId, msgid: id, msgtype: 'text', text: { content } }, signal);
   }
 }

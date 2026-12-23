@@ -13,6 +13,7 @@ export function groupId(trigger: Trigger) {
 export function sourceMessages(owner?: string) {
   return (trigger: Trigger, repo?: Repositories) => ({
     id: trigger.id, text: trigger.text,
+    ...(trigger.source === 'wechat-kf' && typeof trigger.meta?.msgid === 'string' ? { msgid: trigger.meta.msgid } : {}),
     ...(trigger.source === 'feishu' ? feishuContent(trigger, owner, repo) : {}),
   });
 }

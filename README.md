@@ -68,6 +68,37 @@ bun run sa tickets
    {"corpId":"ww_REPLACE","secret":"APP_SECRET","openKfId":"wk_REPLACE"}
    ```
 
+### 微信客服 API：`sa kf`
+
+在仓库目录运行 `bun run sa kf --help`。CLI 通过工作区私有控制套接字使用已加载的 `wechat-kf` 来源。主控保管应用凭据、复用 access token 并限流。CLI 手工拉取消息使用自己传入的游标，收信进程的游标保持独立。微信工单的 Worker 可按 `msgid` 和发送人查找原文；非文本消息只附带原生引用和可用的聊天文字预览，附件按需下载。
+
+```sh
+bun run sa kf info
+bun run sa kf POST kf/account/list --data '{"limit":10}'
+bun run sa kf GET media/get --query '{"media_id":"MEDIA_ID"}' --out attachment.bin
+bun run sa kf POST media/upload --query '{"type":"file"}' --file document.pdf
+```
+
+接口路径相对 `/cgi-bin/`，支持 `kf/*` 和 `media/get`、`media/upload`。`--data -` 从标准输入读 JSON。成功时标准输出为原生 JSON，失败时以非零状态退出并在标准错误输出错误码。`--out` 只创建新文件，权限为 `0600`。
+
+`bun run sa kf code script.ts` 或 `bun run sa kf code -` 在本地 Bun 进程运行自己的代码。全局 `kf.request(method, path, {query, data, file, out})` 使用同一接口。例：按消息 ID 查询[原始消息](https://developer.work.weixin.qq.com/document/path/94670)，只输出匹配项的类型：
+
+```sh
+bun run sa kf code - <<'JS'
+const {open_kfid} = await kf.info();
+let cursor;
+do {
+  const page = await kf.request('POST', 'kf/sync_msg', {data: {open_kfid, cursor}});
+  const message = page.msg_list.find(m => m.msgid === 'MESSAGE_ID' && m.external_userid === 'SENDER_ID');
+  if (message) { console.log(message.msgtype); break; }
+  if (!page.has_more || !page.next_cursor || cursor === page.next_cursor) break;
+  cursor = page.next_cursor;
+} while (true);
+JS
+```
+
+限流按当前主控实例共享：请求启动间隔至少 200 毫秒，无事件令牌的 `sync_msg` 至少间隔 6 秒。遇到 `45009` 或 HTTP 429 后，该接口冷却 60 秒。写接口直接作用于真实账号。仅运行可信代码，按授权范围筛选返回数据，避免在日志里输出整批聊天记录。
+
 ### 可选：让飞书机器人私聊回执
 
 在 `.state/wechat-kf.json` 增加 `"replyVia":"feishu"`，加载时会核对 `lark-cli` 的登录用户与 `.state/feishu-replies.json` 绑定的 `owner`。微信仍负责收材料和指令，机器人把确认和结果直接发到该主人的飞书私聊。微信会话处于人工排队状态时也可使用；无需在微信发「查结果」。省略 `replyVia` 时默认走微信。更改配置后重新加载来源，原有待发消息不会改投给新收件人。

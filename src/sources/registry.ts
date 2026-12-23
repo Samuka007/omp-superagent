@@ -35,6 +35,7 @@ export type Message = {
 export type ChannelDelivery = 'sent' | 'gone' | 'deferred';
 export type ChannelSender = (message: OutboundMessage, signal: AbortSignal) => Promise<ChannelDelivery>;
 
+type KfHandler = (request: Request) => Promise<Response>;
 type WechatKfAccess = { configPath: string; owner(): string | undefined; resumeReplies(): void; deferReply(id: string): void };
 
 export type Context = {
@@ -48,7 +49,7 @@ export type Context = {
   // Configured Feishu reply owner; a provider must verify its authenticated identity against it.
   owner?: string;
   feishu?: FeishuAccess;
-  wechatKf?: WechatKfAccess;
+  wechatKf?: WechatKfAccess & { register?(handler: KfHandler): void };
   syncMembers?(): Promise<void>;
 };
 
@@ -89,7 +90,7 @@ export type ProviderHooks = {
 };
 
 export class Providers {
-  private active = new Map<string, { controller: AbortController; receive: void | Receive; sender?: ChannelSender }>();
+  private active = new Map<string, { controller: AbortController; receive: void | Receive; sender?: ChannelSender; kf?: KfHandler }>();
   private updating = new Set<string>();
 
   constructor(private root: string, private store: (source: string, message: Message) => number | null,
@@ -105,6 +106,14 @@ export class Providers {
     return this.active.get(source)?.sender;
   }
 
+  kfRequest(request: Request) {
+    const handler = this.active.get('wechat-kf')?.kf;
+    if (!handler || !this.hooks.wechatKf?.owner()) {
+      return Response.json({ error: 'WeChat KF is disabled or not loaded' }, { status: 503 });
+    }
+    return handler(request);
+  }
+
   async load(name: string) {
     if (!name || basename(name) !== name || name === '.' || name === '..') throw new Error('invalid provider');
     if (this.updating.has(name)) throw new Error('busy');
@@ -112,6 +121,7 @@ export class Providers {
     const controller = new AbortController();
     const { signal } = controller;
     let sender: ChannelSender | undefined;
+    let kf: KfHandler | undefined;
     let starting = true;
     try {
       const start = await compile(this.root, name);
@@ -123,7 +133,10 @@ export class Providers {
           feishu: this.hooks.feishu,
           syncMembers: this.hooks.syncMembers,
         } : {}),
-        ...(name === 'wechat-kf' ? { wechatKf: this.hooks.wechatKf } : {}),
+        ...(name === 'wechat-kf' && this.hooks.wechatKf ? { wechatKf: {
+          ...this.hooks.wechatKf,
+          register(handler: KfHandler) { kf = handler; },
+        } } : {}),
         failed: () => {
           if (signal.aborted) return;
           const active = this.active.get(name)?.controller === controller;
@@ -149,7 +162,7 @@ export class Providers {
       signal.throwIfAborted();
       if (receive !== undefined && typeof receive !== 'function') throw new Error('invalid provider');
       const old = this.active.get(name);
-      this.active.set(name, { controller, receive, sender });
+      this.active.set(name, { controller, receive, sender, kf });
       old?.controller.abort();
       this.hooks.committed?.(name);
       console.log(`SA_LOADED ${name}`);

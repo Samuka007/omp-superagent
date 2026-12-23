@@ -204,9 +204,16 @@ if (import.meta.main) {
     await providers.load(name);
   }
   const server = Bun.serve({
-    unix: controlSocket, maxRequestBodySize: 128 * 1024,
+    unix: controlSocket, maxRequestBodySize: 33 * 1024 * 1024,
     async fetch(req, srv) {
-      if (req.method === 'GET' && new URL(req.url).pathname === '/watch') {
+      const path = new URL(req.url).pathname;
+      if (path !== '/kf/media/upload' && (Number(req.headers.get('content-length')) > 128 * 1024
+        || req.headers.has('transfer-encoding'))) return new Response('request too large', { status: 413 });
+      if (path.startsWith('/kf/')) {
+        srv.timeout(req, 120);
+        return providers.kfRequest(req);
+      }
+      if (req.method === 'GET' && path === '/watch') {
         srv.timeout(req, 0);
         let client: ReadableStreamDefaultController<Uint8Array>;
         return new Response(new ReadableStream<Uint8Array>({

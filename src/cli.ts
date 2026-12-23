@@ -1,6 +1,7 @@
 import { createInterface } from 'node:readline';
 import { Readable } from 'node:stream';
 import { controlSocket } from './infra/paths.ts';
+import { runKfCli } from './sources/wechat-kf/cli.ts';
 
 export async function sa(command: string, name = '', text = '') {
   const response = await fetch('http://localhost/', {
@@ -19,7 +20,10 @@ sa load NAME | unload NAME | send local TEXT | reply SEQ TEXT | retry SEQ
 sa stop TICKET [REASON] | retry-ticket TICKET | request-status TICKET | note TICKET TEXT
 sa unsubscribe THREAD | reevaluate TRIGGER | dismiss DECISION
 sa inbox | get SEQ | decisions | decision ID | tickets | ticket ID | threads | thread KEY | trigger ID
-sa drafts | sessions | idle | watch`);
+sa drafts | sessions | idle | watch
+sa kf --help | info | GET|POST PATH | code FILE.ts|-`);
+  } else if (command === 'kf') {
+    await runKfCli(Bun.argv.slice(3));
   } else if (command === 'watch') {
     const response = await fetch('http://localhost/watch', { unix: controlSocket, timeout: false });
     if (!response.ok || !response.body) throw new Error('monitor unavailable');

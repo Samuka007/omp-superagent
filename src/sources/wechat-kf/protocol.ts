@@ -7,7 +7,10 @@ const mergedMessage = z.object({ msgtype: z.literal('merged_msg'), merged_msg: z
 export const inbound = z.object({
   msgid: z.string().min(1), origin: z.literal(3), open_kfid: z.string(), external_userid: z.string().min(1),
   send_time: z.number().int().positive(),
-}).and(z.discriminatedUnion('msgtype', [textMessage, mergedMessage]));
+}).and(z.union([textMessage, mergedMessage,
+  z.object({ msgtype: z.string().regex(/^[a-z0-9_]+$/).refine(type => type !== 'text' && type !== 'event') })
+    .transform(({ msgtype }) => ({ msgtype: 'reference' as const, originalType: msgtype })),
+]));
 
 export const sendFailure = z.object({ msgtype: z.literal('event'), event: z.object({
   event_type: z.literal('msg_send_fail'), open_kfid: z.string(), external_userid: z.string(),
