@@ -1,6 +1,6 @@
 import { Database } from 'bun:sqlite';
 import { expect, test } from 'bun:test';
-import { Engine, followupOwners, key, latestAssignment, type Trigger } from '../../../../dsh-superagent-prototype/src/core/index.ts';
+import { Engine, followupOwners, key, latestAssignment, type Trigger } from '@omp-superagent/dsh-core';
 import type { DeliveryEvents, TurnResult } from '../../../src/app/actions.ts';
 import { createExecutor, type ReportRun } from '../../../src/app/execution/executor.ts';
 import { DeliveryFailure, TurnFailure } from '../../../src/app/execution/effects.ts';

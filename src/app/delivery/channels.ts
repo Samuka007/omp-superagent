@@ -1,5 +1,5 @@
 import type { Database } from 'bun:sqlite';
-import type { OutboundMessage, ReplyStatus } from '../../../../dsh-superagent-prototype/src/core/index.ts';
+import type { OutboundMessage, ReplyStatus } from '@omp-superagent/dsh-core';
 import type { ChannelSender } from '../../sources/registry.ts';
 import type { ReplyChannel } from './outbox.ts';
 

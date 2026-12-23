@@ -1,6 +1,6 @@
 import type { Database } from 'bun:sqlite';
 import { Engine, key, latestAssignment, runningAssignment, type Assignment, type Decision, type OutboundMessage,
-  type ReceiveResult, type Repositories, type Ticket, type Trigger } from '../../../dsh-superagent-prototype/src/core/index.ts';
+  type ReceiveResult, type Repositories, type Ticket, type Trigger } from '@omp-superagent/dsh-core';
 import { createExecutor } from './execution/executor.ts';
 import { createEffects, recoverQueue } from './execution/effects.ts';
 import { createMain } from './routing/main.ts';

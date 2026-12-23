@@ -1,5 +1,5 @@
 import { z } from 'zod';
-import { ADMISSION_DEFAULTS, ADMISSION_OPTIONS } from '../../../../dsh-superagent-prototype/src/admission.ts';
+import { ADMISSION_DEFAULTS, ADMISSION_OPTIONS } from '@omp-superagent/dsh-core/admission';
 import type { Message } from '../registry.ts';
 
 const chatId = /^oc_[a-zA-Z0-9]+$/;

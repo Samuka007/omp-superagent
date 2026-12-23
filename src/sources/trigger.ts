@@ -1,4 +1,4 @@
-import { key, type Repositories, type SourceScope, type Trigger } from '../../../dsh-superagent-prototype/src/core/index.ts';
+import { key, type Repositories, type SourceScope, type Trigger } from '@omp-superagent/dsh-core';
 import { feishuContent, groupId as feishuGroupId } from './feishu/presentation.ts';
 import type { Message } from './registry.ts';
 import { feishuScope, feishuSenderAllowed, type FeishuConfig } from './feishu/config.ts';

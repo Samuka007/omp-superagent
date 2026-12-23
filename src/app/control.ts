@@ -1,8 +1,8 @@
 import type { Database } from 'bun:sqlite';
 import { z } from 'zod';
 import { UserError, canRetry, key, threadKey, ticketStage, type Thread, type Ticket }
-  from '../../../dsh-superagent-prototype/src/core/index.ts';
-import { IM_WORDS, wordCount } from '../../../dsh-superagent-prototype/src/infra/text.ts';
+  from '@omp-superagent/dsh-core';
+import { IM_WORDS, wordCount } from '@omp-superagent/dsh-core/text';
 import type { Providers } from '../sources/registry.ts';
 import type { MessageBus } from './orchestration.ts';
 

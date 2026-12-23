@@ -3,7 +3,7 @@ import { execFile } from 'node:child_process';
 import { setTimeout as delay } from 'node:timers/promises';
 import { promisify } from 'node:util';
 import { z } from 'zod';
-import type { Thread, Ticket } from '../../../../dsh-superagent-prototype/src/core/index.ts';
+import type { Thread, Ticket } from '@omp-superagent/dsh-core';
 import type { Message } from '../registry.ts';
 import { feishuScope, type FeishuAccess } from './config.ts';
 import { normalize } from './index.ts';

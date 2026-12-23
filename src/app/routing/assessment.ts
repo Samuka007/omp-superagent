@@ -1,6 +1,6 @@
 import { UserError, followupOwners, latestReport, type Candidate, type EngineForMainSession, type Repositories,
-  type Ticket, type Trigger } from '../../../../dsh-superagent-prototype/src/core/index.ts';
-import { checkedImText, escapeRegExp, NOTE_WORDS, wordCount } from '../../../../dsh-superagent-prototype/src/infra/text.ts';
+  type Ticket, type Trigger } from '@omp-superagent/dsh-core';
+import { checkedImText, escapeRegExp, NOTE_WORDS, wordCount } from '@omp-superagent/dsh-core/text';
 import type { TurnResult } from '../actions.ts';
 import { groupId, sourceMessages, type MessageView } from '../../sources/trigger.ts';
 

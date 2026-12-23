@@ -1,9 +1,9 @@
 import type { Database } from 'bun:sqlite';
 import { z } from 'zod';
-import { ADMISSION_DEFAULTS, ADMISSION_OPTIONS, type Admission, type AdmissionCell } from '../../../../dsh-superagent-prototype/src/admission.ts';
+import { ADMISSION_DEFAULTS, ADMISSION_OPTIONS, type Admission, type AdmissionCell } from '@omp-superagent/dsh-core/admission';
 import { key, type ActorRef, type AssessmentOutcome, type Engine, type GateResult, type Mandate, type Policy,
-  type PolicyEffect, type Repositories, type SourceScope, type Ticket } from '../../../../dsh-superagent-prototype/src/core/index.ts';
-import { LIMITS } from '../../../../dsh-superagent-prototype/src/limits.ts';
+  type PolicyEffect, type Repositories, type SourceScope, type Ticket } from '@omp-superagent/dsh-core';
+import { LIMITS } from '@omp-superagent/dsh-core/limits';
 import { assessmentSchema, type TurnResult } from '../actions.ts';
 import { feishuConfig, feishuConfigPatch } from '../../sources/feishu/config.ts';
 import { DEFAULT_SCOPE, sourceScope } from '../../sources/trigger.ts';

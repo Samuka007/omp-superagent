@@ -1,6 +1,6 @@
 import { Database } from 'bun:sqlite';
 import { z } from 'zod';
-import { key, type OutboundMessage } from '../../dsh-superagent-prototype/src/core/index.ts';
+import { key, type OutboundMessage } from '@omp-superagent/dsh-core';
 import { controlCommands, validProviderName } from './app/control.ts';
 import { channels } from './app/delivery/channels.ts';
 import { messages, type MessageBus } from './app/orchestration.ts';

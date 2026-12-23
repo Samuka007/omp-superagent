@@ -1,6 +1,6 @@
 import type { Database } from 'bun:sqlite';
 import { UserError, followupOwners, key, latestAssignment, liveTicket, type AssessmentOutcome, type Candidate, type DomainEvent,
-  type EngineForMainSession, type Repositories, type Ticket } from '../../../../dsh-superagent-prototype/src/core/index.ts';
+  type EngineForMainSession, type Repositories, type Ticket } from '@omp-superagent/dsh-core';
 import type { DeliveryEvents, TurnResult } from '../actions.ts';
 import { applyRoute, candidateEnvelope, followupEnvelope } from './assessment.ts';
 import type { MessageView } from '../../sources/trigger.ts';

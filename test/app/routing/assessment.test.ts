@@ -1,8 +1,8 @@
 import { Database } from 'bun:sqlite';
 import { expect, test } from 'bun:test';
 import { Engine, MemoryRepositories, key, latestAssignment, threadKey, type Repositories, type Strength, type Trigger }
-  from '../../../../dsh-superagent-prototype/src/core/index.ts';
-import { IM_WORDS, NOTE_WORDS } from '../../../../dsh-superagent-prototype/src/infra/text.ts';
+  from '@omp-superagent/dsh-core';
+import { IM_WORDS, NOTE_WORDS } from '@omp-superagent/dsh-core/text';
 import { applyRoute, candidateEnvelope, followupEnvelope, mayStop } from '../../../src/app/routing/assessment.ts';
 import { messages } from '../../../src/app/orchestration.ts';
 import type { TurnResult } from '../../../src/app/actions.ts';
