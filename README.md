@@ -66,6 +66,12 @@ bun run sa tickets
    {"corpId":"ww_REPLACE","secret":"APP_SECRET","openKfId":"wk_REPLACE"}
    ```
 
+### 可选：让飞书机器人私聊回执
+
+在 `.state/wechat-kf.json` 增加 `"replyVia":"feishu"`，加载时会核对 `lark-cli` 的登录用户与 `.state/feishu-replies.json` 绑定的 `owner`。微信仍负责收材料和指令，机器人把确认和结果直接发到该主人的飞书私聊。微信会话处于人工排队状态时也可使用；无需在微信发「查结果」。省略 `replyVia` 时默认走微信。更改配置后重新加载来源，原有待发消息不会改投给新收件人。
+
+如果仅企微 API 需要通过固定代理出站，可在运行时环境里设置 `OMP_SA_WECHAT_KF_PROXY`，并将该代理的实际出口 IP 加入企微可信 IP。
+
 ### 绑定普通微信并加载
 
 执行 `bun run wechat-kf:identify`。用自己的普通微信打开专用客服链接，将终端显示的一次性绑定文字发给客服。终端会输出这次发消息的 `external_userid`；绑定文字发送前，请保持 `wechat-kf` 来源处于未加载状态。

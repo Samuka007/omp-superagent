@@ -79,7 +79,16 @@ export function parseFeishuReply(output: string, exitCode: number): Reply {
 }
 
 export async function sendFeishu(target: string, text: string, key: string, signal: AbortSignal): Promise<Reply> {
-  const args = replyArgs(target, key);
+  return sendPost(replyArgs(target, key), text, signal);
+}
+
+export async function sendOwnerDM(owner: string, text: string, key: string, signal: AbortSignal): Promise<Reply> {
+  if (!/^ou_[A-Za-z0-9]+$/.test(owner) || !/^[0-9a-f]{32}$/.test(key)) throw new Error('Invalid Feishu direct message');
+  return sendPost(['im', '+messages-send', '--as', 'bot', '--user-id', owner,
+    '--msg-type', 'post', '--content', '-', '--idempotency-key', key], text, signal);
+}
+
+async function sendPost(args: string[], text: string, signal: AbortSignal): Promise<Reply> {
   if (signal.aborted) throw new FeishuReplyError('retry', 'aborted', 'Feishu reply aborted before start');
   const stdin = Buffer.from(replyContent(text));
   let started = false;

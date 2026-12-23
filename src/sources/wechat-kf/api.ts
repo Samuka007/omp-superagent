@@ -6,13 +6,14 @@ const configSchema = z.strictObject({
   corpId: z.string().trim().startsWith('ww').min(3),
   secret: z.string().trim().min(8),
   openKfId: z.string().trim().startsWith('wk').min(3),
+  replyVia: z.enum(['wechat', 'feishu']).optional(),
 });
 const responseSchema = z.object({ errcode: z.number().int() });
 const tokenSchema = z.object({ access_token: z.string().min(1), expires_in: z.number().positive() });
 const pageSchema = z.object({ next_cursor: z.string(), has_more: z.union([z.literal(0), z.literal(1)]), msg_list: z.array(z.unknown()) });
 
 export type KfConfig = z.infer<typeof configSchema>;
-type Fetcher = (url: URL, options?: RequestInit) => Promise<Response>;
+type Fetcher = (url: URL, options?: BunFetchRequestInit) => Promise<Response>;
 
 export async function readConfig(path: string): Promise<KfConfig> {
   try {
@@ -34,6 +35,7 @@ async function request(url: URL, signal: AbortSignal, body: object | undefined, 
   try {
     const response = await fetcher(url, {
       signal: AbortSignal.any([signal, AbortSignal.timeout(10_000)]), redirect: 'error',
+      proxy: process.env.OMP_SA_WECHAT_KF_PROXY,
       ...(body && { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body) }),
     });
     if (!response.ok) throw new Error();

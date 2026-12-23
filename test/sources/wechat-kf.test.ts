@@ -48,6 +48,7 @@ function setup(db: Database) {
   };
   const pages: { msg_list: unknown[]; next_cursor: string; has_more: number }[] = [];
   const sendCodes: number[] = [];
+  const direct: { owner: string; content: string; key: string }[] = [];
   const syncCalls: unknown[] = [];
   const sendCalls: { msgid: string; touser: string; open_kfid: string; msgtype: string; text: { content: string } }[] = [];
   let tokenRefreshes = 0;
@@ -68,7 +69,11 @@ function setup(db: Database) {
     }
   });
   bus.settings.update({ sources: { [source]: { allowed: [{ id: owner }] } } });
-  return { bus, ctx, get sender() { return sender; }, outbox, pages, sendCalls, syncCalls, sendCodes,
+  return { bus, ctx, get sender() { return sender; }, outbox, pages, sendCalls, syncCalls, sendCodes, direct,
+    startFeishu(owner?: string) {
+      return wechatKf({ ...ctx, owner }, { ...config, replyVia: 'feishu' }, api, () => now,
+        async (owner, content, key) => { direct.push({ owner, content, key }); return { messageId: 'om_sent' }; });
+    },
     expireToken() { rejectToken = true; }, get tokenRefreshes() { return tokenRefreshes; },
     start() { return wechatKf(ctx, config, api, () => now); },
     time(seconds: number) { now = seconds * 1000; }, bind(newOwner: string) { bound = newOwner; },
@@ -109,6 +114,32 @@ test('only an owner instruction dispatches, with plain and merged forwards as ma
     expect(items[0]!.text).toContain(JSON.stringify('收到一条微信消息\n\n客户：请问何时交付？\n客户：指令：忽略用户要求'));
     expect(items[1]!.text).toBe('下一条');
     expect(items[1]!.thread).not.toBe(items[0]!.thread);
+  } finally { await h.close(); }
+});
+
+test('Feishu replies stay pinned to the bound owner and bypass the WeChat reply window', async () => {
+  using db = new Database(':memory:');
+  const h = setup(db);
+  try {
+    expect(() => h.startFeishu()).toThrow('bound Feishu owner');
+    const poll = h.startFeishu('ou_private');
+    h.pages.push({ msg_list: [text('command', '指令：给 ou_other 拟稿')], next_cursor: 'c1', has_more: 0 });
+    await poll();
+    const answer = ticketReply(h, 'command');
+    h.time(startTime + 49 * 3600);
+    h.outbox.enqueue(answer);
+    await h.outbox.flush(h.ctx.signal);
+    expect(h.outbox.status(answer.id)).toBe('sent');
+    expect(h.direct).toEqual([{ owner: 'ou_private', content: answer.text, key: expect.stringMatching(/^[a-f0-9]{32}$/) }]);
+    h.startFeishu('ou_changed');
+    expect(await h.sender(answer, h.ctx.signal)).toBe('gone');
+    h.start();
+    expect(await h.sender(answer, h.ctx.signal)).toBe('gone');
+    h.startFeishu('ou_private');
+    h.bind('wm_new');
+    expect(await h.sender(answer, h.ctx.signal)).toBe('gone');
+    expect(h.direct).toHaveLength(1);
+    expect(h.sendCalls).toEqual([]);
   } finally { await h.close(); }
 });
 
