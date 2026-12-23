@@ -5,6 +5,7 @@
   "scripts": {
     "start": "bun src/runtime.ts",
     "sa": "bun src/cli.ts",
+    "wechat-kf:identify": "bun src/sources/wechat-kf/identify.ts",
     "check": "tsc --noEmit"
   },
   "devDependencies": {

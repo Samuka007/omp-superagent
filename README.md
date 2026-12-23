@@ -51,3 +51,33 @@ bun run sa tickets
    ```
 
 改过 `feishu-replies.json` 后重启运行时；`bun run sa settings` 的设置在运行中生效。接入失败时先核对 CLI 登录用户是否与 `owner` 一致、机器人是否已订阅消息事件。
+
+## 可选：用普通微信收发 SuperAgent 消息
+
+这条渠道使用独立的**微信客服账号**。你在普通微信选中消息或合并聊天记录，转给专用客服会话，再发一条 `指令：帮我拟个回复`。你在同一会话收到纯文本结果，可自行转发。转发材料中的文本和说话人不具有派单权限；单条文本如果恰好以 `指令：` 开头，请用合并转发，或在粘贴时加上 `材料：` 前缀。接收端提取合并记录内的文字，未下载的附件不进入工单。
+
+### 企业微信后台和凭据
+
+1. 在「微信客服」创建专用账号，获取该账号的客服链接。请勿用正在接待客户的账号试点。
+2. 在「微信客服 → 可调用接口的应用」加入一个企业自建应用，在「通过 API 管理微信客服账号」里选中试点账号。确保试点接待人员位于应用可见范围内，并把 API 出站机器的 IP 加入该应用的可信 IP。用该应用的接口凭证调用[客服账号列表 API](https://developer.work.weixin.qq.com/document/path/94661)，取试点账号的 `open_kfid`。试点会话应处于「新接入待处理」或「由智能助手接待」状态。
+3. 由部署人员在工作区 `.state/wechat-kf.json` 写入以下结构，权限 `0600`，由运行账号持有。`corpId` 是企业 ID；`secret` 是上一步自建应用的 Secret；`openKfId` 对应该专用客服账号。请通过部署密钥管理或受保护的本地编辑器录入实际值，勿发到聊天、文档、命令行或 Git。企微智能机器人 BotID/Secret 用于另一条渠道。
+
+   ```json
+   {"corpId":"ww_REPLACE","secret":"APP_SECRET","openKfId":"wk_REPLACE"}
+   ```
+
+### 绑定普通微信并加载
+
+执行 `bun run wechat-kf:identify`。用自己的普通微信打开专用客服链接，将终端显示的一次性绑定文字发给客服。终端会输出这次发消息的 `external_userid`；绑定文字发送前，请保持 `wechat-kf` 来源处于未加载状态。
+
+启动本地运行时后，把下面的 `EXTERNAL_USER_ID` 换成确认得到的 ID。此来源只允许名单里恰好一个身份。`sources` 设置会替换整个来源映射；已有其他自定义来源时，先用 `bun run sa settings` 查出并保留原条目。
+
+```sh
+bun run sa settings '{"sources":{"wechat-kf":{"allowed":[{"id":"EXTERNAL_USER_ID"}]}}}'
+bun run sa load wechat-kf
+bun run sa status
+```
+
+运行时通过[微信客服读取消息 API](https://developer.work.weixin.qq.com/document/path/94670)做低频轮询，无需部署公网回调；一般约 30 秒拉取一轮，平台限流时会退避。部署机需访问 `qyapi.weixin.qq.com`。材料在该专用会话中累计到下一条指令，保留最近约 12,000 字符。新部署从首次加载开始处理，后续从本地游标继续。
+
+在客服会话转发一条无敏感内容的记录，单独发 `指令：总结刚才的记录`，验证结果回到这个微信会话。若[回复窗口或条数额度](https://developer.work.weixin.qq.com/document/path/94700)用完，结果留在原出站队列；回到同一会话发 `查结果` 重新领取。通常一条纯文本可直接转发，超过平台的 2048 UTF-8 字节时分条发回。切换凭据时先 `bun run sa unload wechat-kf`，更新文件后再 `bun run sa load wechat-kf`。

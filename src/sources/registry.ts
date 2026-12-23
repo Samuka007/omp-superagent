@@ -32,7 +32,10 @@ export type Message = {
     createdAt: number; // Epoch milliseconds; zero when untrusted or missing.
   };
 };
-export type ChannelSender = (message: OutboundMessage, signal: AbortSignal) => Promise<'sent' | 'gone'>;
+export type ChannelDelivery = 'sent' | 'gone' | 'deferred';
+export type ChannelSender = (message: OutboundMessage, signal: AbortSignal) => Promise<ChannelDelivery>;
+
+type WechatKfAccess = { configPath: string; owner(): string | undefined; resumeReplies(): void; deferReply(id: string): void };
 
 export type Context = {
   signal: AbortSignal;
@@ -45,6 +48,7 @@ export type Context = {
   // Configured Feishu reply owner; a provider must verify its authenticated identity against it.
   owner?: string;
   feishu?: FeishuAccess;
+  wechatKf?: WechatKfAccess;
   syncMembers?(): Promise<void>;
 };
 
@@ -80,6 +84,7 @@ export type ProviderHooks = {
   committed?(name: string): void;
   stopping?(name: string): void | Promise<void>;
   feishu?: FeishuAccess;
+  wechatKf?: WechatKfAccess;
   syncMembers?(): Promise<void>;
 };
 
@@ -118,6 +123,7 @@ export class Providers {
           feishu: this.hooks.feishu,
           syncMembers: this.hooks.syncMembers,
         } : {}),
+        ...(name === 'wechat-kf' ? { wechatKf: this.hooks.wechatKf } : {}),
         failed: () => {
           if (signal.aborted) return;
           const active = this.active.get(name)?.controller === controller;

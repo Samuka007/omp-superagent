@@ -6,6 +6,7 @@ import { channels } from './app/delivery/channels.ts';
 import { messages, type MessageBus } from './app/orchestration.ts';
 import { Providers, type Message } from './sources/registry.ts';
 import { createSourceContext } from './sources/context.ts';
+import { DEFAULT_SCOPE } from './sources/trigger.ts';
 import { controlSocket, frameworkRoot, stateDir } from './infra/paths.ts';
 import { ensurePrivateDir, prepareSocket } from './infra/socket.ts';
 import { acceptsFeishu, type FeishuAccess } from './sources/feishu/config.ts';
@@ -157,6 +158,19 @@ if (import.meta.main) {
   let shuttingDown = false;
   providers = new Providers(frameworkRoot, store, {
     feishu: policy,
+    wechatKf: {
+      configPath: `${stateDir}/wechat-kf.json`,
+      owner() {
+        const config = bus.settings.get().sources['wechat-kf'];
+        if (config?.enabled && Object.hasOwn(config.scopes, DEFAULT_SCOPE) && config.allowed.length === 1
+          && config.allowed[0]!.id !== config.self) return config.allowed[0]!.id;
+      },
+      resumeReplies() {
+        replyChannel.resume('wechat-kf');
+        queueMicrotask(() => { void bus.wake(); });
+      },
+      deferReply(id) { replyChannel.defer('wechat-kf', id); },
+    },
     syncMembers: async () => { if (policy) await members.sync(); },
     context: (source, signal) => createSourceContext(db, bus, source, signal),
     committed(name) {
