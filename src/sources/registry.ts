@@ -34,6 +34,8 @@ export type Message = {
 };
 export type ChannelSender = (message: OutboundMessage, signal: AbortSignal) => Promise<'sent' | 'gone'>;
 
+type WeComAccess = { configPath: string; allows(userId: string): boolean };
+
 export type Context = {
   signal: AbortSignal;
   source: SourceContext | undefined;
@@ -45,6 +47,7 @@ export type Context = {
   // Configured Feishu reply owner; a provider must verify its authenticated identity against it.
   owner?: string;
   feishu?: FeishuAccess;
+  wecom?: WeComAccess;
   syncMembers?(): Promise<void>;
 };
 
@@ -80,6 +83,7 @@ export type ProviderHooks = {
   committed?(name: string): void;
   stopping?(name: string): void | Promise<void>;
   feishu?: FeishuAccess;
+  wecom?: WeComAccess;
   syncMembers?(): Promise<void>;
 };
 
@@ -118,6 +122,7 @@ export class Providers {
           feishu: this.hooks.feishu,
           syncMembers: this.hooks.syncMembers,
         } : {}),
+        ...(name === 'wecom' ? { wecom: this.hooks.wecom } : {}),
         failed: () => {
           if (signal.aborted) return;
           const active = this.active.get(name)?.controller === controller;

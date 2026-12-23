@@ -6,6 +6,7 @@ import { channels } from './app/delivery/channels.ts';
 import { messages, type MessageBus } from './app/orchestration.ts';
 import { Providers, type Message } from './sources/registry.ts';
 import { createSourceContext } from './sources/context.ts';
+import { DEFAULT_SCOPE } from './sources/trigger.ts';
 import { controlSocket, frameworkRoot, stateDir } from './infra/paths.ts';
 import { ensurePrivateDir, prepareSocket } from './infra/socket.ts';
 import { acceptsFeishu, type FeishuAccess } from './sources/feishu/config.ts';
@@ -157,6 +158,14 @@ if (import.meta.main) {
   let shuttingDown = false;
   providers = new Providers(frameworkRoot, store, {
     feishu: policy,
+    wecom: {
+      configPath: `${stateDir}/wecom.json`,
+      allows(userId) {
+        const config = bus.settings.get().sources.wecom;
+        return !!config?.enabled && config.self !== userId && Object.hasOwn(config.scopes, DEFAULT_SCOPE)
+          && config.allowed.some(person => person.id === userId);
+      },
+    },
     syncMembers: async () => { if (policy) await members.sync(); },
     context: (source, signal) => createSourceContext(db, bus, source, signal),
     committed(name) {
