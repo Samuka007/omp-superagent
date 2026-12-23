@@ -1,6 +1,6 @@
 import { Database } from 'bun:sqlite';
 import { expect, test } from 'bun:test';
-import { Engine, latestAssignment, type Trigger } from '../../../../dsh-superagent-prototype/src/core/index.ts';
+import { Engine, latestAssignment, type Trigger } from '@omp-superagent/dsh-core';
 import { createEffects, DeliveryFailure, recoverQueue, RETRY_BASE_MS, TurnFailure, WORKER_RETRIES } from '../../../src/app/execution/effects.ts';
 import { storage, type Job } from '../../../src/infra/store.ts';
 

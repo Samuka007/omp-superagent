@@ -1,5 +1,5 @@
 import type { Database } from 'bun:sqlite';
-import { threadKey, type EngineForSources, type Thread } from '../../../dsh-superagent-prototype/src/core/index.ts';
+import { threadKey, type EngineForSources, type Thread } from '@omp-superagent/dsh-core';
 import type { MessageBus } from '../app/orchestration.ts';
 
 export interface SourceContext {

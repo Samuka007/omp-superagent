@@ -12,6 +12,7 @@
     "typescript": "7.0.2"
   },
   "dependencies": {
+    "@omp-superagent/dsh-core": "file:vendor/dsh-core",
     "zod": "4"
   }
 }

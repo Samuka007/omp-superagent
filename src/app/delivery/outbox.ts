@@ -1,5 +1,5 @@
 import type { Database } from 'bun:sqlite';
-import type { Outbox, OutboundMessage } from '../../../../dsh-superagent-prototype/src/core/index.ts';
+import type { Outbox, OutboundMessage } from '@omp-superagent/dsh-core';
 import type { Collection } from '../../infra/store.ts';
 
 export interface ReplyChannel extends Pick<Outbox, 'status' | 'withdraw'> {

@@ -1,4 +1,4 @@
-import { checkedImText } from '../../../../dsh-superagent-prototype/src/infra/text.ts';
+import { checkedImText } from '@omp-superagent/dsh-core/text';
 
 const messageIdPattern = /^om_[A-Za-z0-9_-]+$/;
 const threadIdPattern = /^omt?_[A-Za-z0-9_-]+$/;

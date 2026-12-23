@@ -1,5 +1,5 @@
 import { z as zod } from 'zod';
-import { IM_WORDS, NOTE_WORDS, wordCount } from '../../../dsh-superagent-prototype/src/infra/text.ts';
+import { IM_WORDS, NOTE_WORDS, wordCount } from '@omp-superagent/dsh-core/text';
 
 export type Stage = 'candidate' | 'followup' | 'work' | 'report';
 export type CompletionContext = { stage: Stage; acknowledged?: boolean; followup?: boolean; inferred?: boolean };

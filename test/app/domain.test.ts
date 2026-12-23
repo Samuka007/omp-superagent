@@ -1,6 +1,6 @@
 import { Database } from 'bun:sqlite';
 import { expect, test } from 'bun:test';
-import { key } from '../../../dsh-superagent-prototype/src/core/index.ts';
+import { key } from '@omp-superagent/dsh-core';
 import { messages } from '../../src/app/orchestration.ts';
 import type { DeliveryEvents, TurnResult } from '../../src/app/actions.ts';
 

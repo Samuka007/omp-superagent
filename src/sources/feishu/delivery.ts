@@ -1,6 +1,6 @@
 import type { Database } from 'bun:sqlite';
-import type { OutboundMessage } from '../../../../dsh-superagent-prototype/src/core/index.ts';
-import { checkedImText } from '../../../../dsh-superagent-prototype/src/infra/text.ts';
+import type { OutboundMessage } from '@omp-superagent/dsh-core';
+import { checkedImText } from '@omp-superagent/dsh-core/text';
 import { acceptsFeishu, feishuScope, type FeishuAccess, type FeishuConfig } from './config.ts';
 import { FeishuReplyError, replyTimeoutMs } from './reply.ts';
 import type { Message } from '../registry.ts';

@@ -1,6 +1,6 @@
 import { Database } from 'bun:sqlite';
 import { expect, test } from 'bun:test';
-import { key, type OutboundMessage } from '../../../../dsh-superagent-prototype/src/core/index.ts';
+import { key, type OutboundMessage } from '@omp-superagent/dsh-core';
 import { unsubmitted } from '../../../src/app/actions.ts';
 import { messages } from '../../../src/app/orchestration.ts';
 import type { turn } from '../../../src/app/dispatch.ts';

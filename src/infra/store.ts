@@ -1,5 +1,5 @@
 import type { Database } from 'bun:sqlite';
-import type { Decision, OutboundMessage, Repositories, Thread, Ticket, Trigger, TriggerDisposition } from '../../../dsh-superagent-prototype/src/core/index.ts';
+import type { Decision, OutboundMessage, Repositories, Thread, Ticket, Trigger, TriggerDisposition } from '@omp-superagent/dsh-core';
 
 export interface Collection<T> {
   get(key: string): T | undefined;

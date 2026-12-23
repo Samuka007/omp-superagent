@@ -3,7 +3,7 @@ import { expect, test } from 'bun:test';
 import { mkdtemp, mkdir, rm } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import { key, type OutboundMessage } from '../../../dsh-superagent-prototype/src/core/index.ts';
+import { key, type OutboundMessage } from '@omp-superagent/dsh-core';
 import { messages, type MessageBus } from '../../src/app/orchestration.ts';
 import { createSourceContext, type SourceContext } from '../../src/sources/context.ts';
 import { Providers } from '../../src/sources/registry.ts';

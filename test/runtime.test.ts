@@ -3,7 +3,7 @@ import { Database } from 'bun:sqlite';
 import { mkdirSync, mkdtempSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import { key, latestAssignment, threadKey, type OutboundMessage } from '../../dsh-superagent-prototype/src/core/index.ts';
+import { key, latestAssignment, threadKey, type OutboundMessage } from '@omp-superagent/dsh-core';
 import { consumerRetry, normalize, verifyOwner } from '../src/sources/feishu/index.ts';
 import { delivery } from '../src/sources/feishu/delivery.ts';
 import type { FeishuAccess } from '../src/sources/feishu/config.ts';

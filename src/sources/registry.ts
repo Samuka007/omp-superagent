@@ -1,6 +1,6 @@
 import { basename, join } from 'node:path';
 import { unlink } from 'node:fs/promises';
-import type { OutboundMessage } from '../../../dsh-superagent-prototype/src/core/index.ts';
+import type { OutboundMessage } from '@omp-superagent/dsh-core';
 import type { SourceContext } from './context.ts';
 import type { FeishuAccess } from './feishu/config.ts';
 

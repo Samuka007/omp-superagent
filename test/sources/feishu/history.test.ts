@@ -3,7 +3,7 @@ import { expect, test } from 'bun:test';
 import { mkdtempSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import type { Ticket, Thread } from '../../../../dsh-superagent-prototype/src/core/index.ts';
+import type { Ticket, Thread } from '@omp-superagent/dsh-core';
 import { feishuConfig, type FeishuAccess } from '../../../src/sources/feishu/config.ts';
 import { createHistory, startHistory } from '../../../src/sources/feishu/history.ts';
 import { delivery } from '../../../src/sources/feishu/delivery.ts';

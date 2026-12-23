@@ -1,6 +1,6 @@
 import { followupOwners, key, latestAssignment, threadKey, waitsForPerson, type EngineForExecutor,
   type OutboundMessage, type Repositories, type Ticket, type TicketInput, type Trigger, type WorkerReport }
-  from '../../../../dsh-superagent-prototype/src/core/index.ts';
+  from '@omp-superagent/dsh-core';
 import type { DeliveryEvents, TurnResult } from '../actions.ts';
 import { DeliveryFailure, TurnFailure } from './effects.ts';
 import type { turn } from '../dispatch.ts';

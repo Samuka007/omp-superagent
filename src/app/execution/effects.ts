@@ -1,7 +1,7 @@
 /** Dispatches durable effects only after the domain's synchronous transaction commits. */
 import type { Database } from 'bun:sqlite';
 import { followupOwners, key, latestAssignment, liveTicket, type Engine, type Repositories }
-  from '../../../../dsh-superagent-prototype/src/core/index.ts';
+  from '@omp-superagent/dsh-core';
 import { commandText, mayStop } from '../routing/assessment.ts';
 import type { Job, WorkQueue } from '../../infra/store.ts';
 

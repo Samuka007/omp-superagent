@@ -3,7 +3,7 @@ import { expect, test } from 'bun:test';
 import { mkdtempSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import type { OutboundMessage } from '../../../../dsh-superagent-prototype/src/core/index.ts';
+import type { OutboundMessage } from '@omp-superagent/dsh-core';
 import { channels } from '../../../src/app/delivery/channels.ts';
 import { createOutbox, type ReplyChannel } from '../../../src/app/delivery/outbox.ts';
 import { messages } from '../../../src/app/orchestration.ts';

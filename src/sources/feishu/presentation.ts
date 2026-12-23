@@ -1,4 +1,4 @@
-import { key, type Repositories, type Trigger } from '../../../../dsh-superagent-prototype/src/core/index.ts';
+import { key, type Repositories, type Trigger } from '@omp-superagent/dsh-core';
 
 export function groupId({ meta }: Trigger) {
   return meta.direct === false && typeof meta.chatId === 'string' ? meta.chatId : undefined;

@@ -8,17 +8,14 @@
 - 启动运行时的终端需要在 `PATH` 中找到支持 `--session-id` 的 OMP（例如 19.7.0）和 Tern，并能通过 `tern ls --json` 连接正在运行的 Tern。先确认 OMP 已配置模型、可以对话。Tern 需要有一个名为 `sa-main` 的会话；首次使用时运行 `tern new session sa-main` 创建它。
 - 飞书为可选接入，需要已配置并登录的 `lark-cli` 和启用了 `im.message.receive_v1` 的飞书机器人。
 
-选一个专用目录作为工作区，把本仓库克隆为其中的 `omp-superagent/`。运行时会以它的上一级目录作为 OMP 工作区，并在该目录下写入 `.state/`。在工作区根目录执行：
+运行时以 `omp-superagent` 的上一级目录作为 OMP 工作区，并在该目录下写入 `.state/`。克隆本仓库后，在 `omp-superagent/` 中执行：
 
 ```sh
-git clone https://github.com/deepseek-ai/dsh-superagent-prototype.git
-git -C dsh-superagent-prototype checkout --detach 8c32a9dc5d72c033816c6a8110b37f40cf94fba4
-cd omp-superagent
 bun install --frozen-lockfile
 bun run check
 ```
 
-`omp-superagent` 直接引用同级仓库的 TypeScript 源码。保留 `dsh-superagent-prototype/` 这个目录名和上述版本即可；无需构建或启动它。
+Bun 会从仓库内的 `vendor/dsh-core/` 安装工单引擎。该包保留了 [上游固定版本](https://github.com/deepseek-ai/dsh-superagent-prototype/tree/8c32a9dc5d72c033816c6a8110b37f40cf94fba4) 的核心源码、所用辅助模块及 MIT 许可证，无需另外克隆或构建 DSH。
 
 ## 本地启动
 
