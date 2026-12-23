@@ -166,6 +166,43 @@ test('a relay for a different account cannot trigger a token-bearing pull', asyn
   } finally { await server.stop(true); }
 });
 
+test('plain WeChat questions get a private instruction hint without creating tickets or echoing material', async () => {
+  using db = new Database(':memory:');
+  const h = setup(db);
+  try {
+    const poll = h.startFeishu('ou_private');
+    const question = text('question', '这个接受渠道好了吗？');
+    h.pages.push({ msg_list: [text('unbound', '？', { external_userid: 'wm-other' })], next_cursor: 'c1', has_more: 0 },
+      { msg_list: [question], next_cursor: 'c2', has_more: 0 },
+      { msg_list: [question, text('punctuation', '？')], next_cursor: 'c3', has_more: 0 });
+    await poll();
+    expect(h.direct).toEqual([]);
+    await poll();
+    await poll();
+    expect(h.direct).toEqual([{ owner: 'ou_private', content: expect.stringContaining('指令：'), key: expect.stringMatching(/^[a-f0-9]{32}$/) }]);
+    expect(h.direct[0]!.content).not.toContain(question.text.content);
+    expect(db.query('SELECT text FROM inbox').all()).toEqual([]);
+    h.pages.push({ msg_list: [text('ask', '指令：回答问题')], next_cursor: 'c4', has_more: 0 });
+    await poll();
+    expect(db.query('SELECT text FROM inbox').all()).toEqual([{ text: expect.stringContaining(question.text.content) }]);
+    expect(h.direct).toHaveLength(1);
+  } finally { await h.close(); }
+});
+
+test('no material hint if the next page already contains the instruction', async () => {
+  using db = new Database(':memory:');
+  const h = setup(db);
+  try {
+    const poll = h.startFeishu('ou_private');
+    h.pages.push({ msg_list: [merged], next_cursor: 'more', has_more: 1 },
+      { msg_list: [text('command', '指令：帮我拟个回复')], next_cursor: 'done', has_more: 0 });
+    await poll();
+    await poll();
+    expect(h.direct).toEqual([]);
+    expect(db.query('SELECT text FROM inbox').all()).toEqual([{ text: expect.stringContaining('请问何时交付？') }]);
+  } finally { await h.close(); }
+});
+
 test('Feishu replies stay pinned to the bound owner and bypass the WeChat reply window', async () => {
   using db = new Database(':memory:');
   const h = setup(db);
