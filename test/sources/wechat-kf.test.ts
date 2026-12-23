@@ -11,6 +11,7 @@ import { createSourceContext } from '../../src/sources/context.ts';
 import type { ChannelSender, Context } from '../../src/sources/registry.ts';
 import { KfApi, readConfig } from '../../src/sources/wechat-kf/api.ts';
 import { wechatKf } from '../../src/sources/wechat-kf/index.ts';
+import { runSync } from '../../src/sources/wechat-kf/sync.ts';
 
 const source = 'wechat-kf';
 const config = { corpId: 'ww-test', secret: 'private-test-secret', openKfId: 'wk-test' };
@@ -115,6 +116,54 @@ test('only an owner instruction dispatches, with plain and merged forwards as ma
     expect(items[1]!.text).toBe('下一条');
     expect(items[1]!.thread).not.toBe(items[0]!.thread);
   } finally { await h.close(); }
+});
+
+test('relay notification immediately pulls with its token and the committed cursor, even after an empty heartbeat', async () => {
+  using db = new Database(':memory:');
+  const h = setup(db);
+  const stop = new AbortController();
+  const key = 'a'.repeat(64);
+  const after: (string | null)[] = [];
+  const server = Bun.serve({
+    hostname: '127.0.0.1', port: 0,
+    fetch(req) {
+      if (req.headers.get('authorization') !== `Bearer ${key}`) return new Response(null, { status: 403 });
+      after.push(req.headers.get('x-kf-after'));
+      const notice = after.length === 1 ? null : { id: crypto.randomUUID(), token: 'event-token', expiresAt: Date.now() + 60_000 };
+      return Response.json({ openKfId: config.openKfId, notice });
+    },
+  });
+  try {
+    h.pages.push({ msg_list: [], next_cursor: 'startup', has_more: 0 },
+      { msg_list: [text('event', '指令：总结新消息')], next_cursor: 'after-event', has_more: 0 });
+    await runSync({ signal: AbortSignal.any([stop.signal, AbortSignal.timeout(2500)]), log(event) {
+      if (event === 'callback_synced' || event === 'callback_disconnected') stop.abort();
+    } }, { ...config, relay: { url: server.url.href, key } }, h.start());
+    expect(after).toEqual([null, 'start']);
+    expect(h.syncCalls).toEqual([{ open_kfid: config.openKfId, limit: 1000 },
+      { open_kfid: config.openKfId, cursor: 'startup', token: 'event-token', limit: 1000 }]);
+    expect(db.query('SELECT text FROM inbox').all()).toEqual([{ text: '总结新消息' }]);
+  } finally { await server.stop(true); await h.close(); }
+});
+
+test('a relay for a different account cannot trigger a token-bearing pull', async () => {
+  const server = Bun.serve({
+    hostname: '127.0.0.1', port: 0,
+    fetch: () => Response.json({ openKfId: 'wk-other',
+      notice: { id: crypto.randomUUID(), token: 'other-account', expiresAt: Date.now() + 60_000 } }),
+  });
+  const controller = new AbortController();
+  const tokens: (string | undefined)[] = [];
+  const events: string[] = [];
+  try {
+    await runSync({ signal: AbortSignal.any([controller.signal, AbortSignal.timeout(2500)]), log(event) {
+      events.push(event);
+      if (event.startsWith('callback_')) controller.abort();
+    } }, { ...config, relay: { url: server.url.href, key: 'b'.repeat(64) } },
+    async token => { tokens.push(token); return false; });
+    expect(tokens).toEqual([undefined]);
+    expect(events).toContain('callback_disconnected');
+  } finally { await server.stop(true); }
 });
 
 test('Feishu replies stay pinned to the bound owner and bypass the WeChat reply window', async () => {

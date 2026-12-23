@@ -7,6 +7,10 @@ const configSchema = z.strictObject({
   secret: z.string().trim().min(8),
   openKfId: z.string().trim().startsWith('wk').min(3),
   replyVia: z.enum(['wechat', 'feishu']).optional(),
+  relay: z.strictObject({
+    url: z.url({ protocol: /^https$/ }),
+    key: z.string().regex(/^[a-f0-9]{64}$/),
+  }).optional(),
 });
 const responseSchema = z.object({ errcode: z.number().int() });
 const tokenSchema = z.object({ access_token: z.string().min(1), expires_in: z.number().positive() });
@@ -88,8 +92,10 @@ export class KfApi {
     }
   }
 
-  async read(cursor?: string) {
-    const result = pageSchema.safeParse(await this.post('sync_msg', { ...(cursor && { cursor }), limit: 1000 }, this.signal));
+  async read(cursor?: string, token?: string) {
+    const result = pageSchema.safeParse(await this.post('sync_msg', {
+      ...(cursor && { cursor }), ...(token && { token }), limit: 1000,
+    }, this.signal));
     if (!result.success) throw new Error('Invalid WeChat KF message page');
     return result.data;
   }

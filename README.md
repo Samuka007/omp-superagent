@@ -84,6 +84,10 @@ bun run sa load wechat-kf
 bun run sa status
 ```
 
-运行时通过[微信客服读取消息 API](https://developer.work.weixin.qq.com/document/path/94670)做低频轮询，无需部署公网回调；一般约 30 秒拉取一轮，平台限流时会退避。部署机需访问 `qyapi.weixin.qq.com`。材料在该专用会话中累计到下一条指令，保留最近约 12,000 字符。新部署从首次加载开始处理，后续从本地游标继续。
+运行时通过[微信客服读取消息 API](https://developer.work.weixin.qq.com/document/path/94670)收信，部署机需访问 `qyapi.weixin.qq.com`。材料在该专用会话中累计到下一条指令，保留最近约 12,000 字符。新部署从首次加载开始处理，后续从本地游标继续。
+
+默认约 30 秒拉取一轮，平台限流时会退避。使用回调时，在 `.state/wechat-kf.json` 增加 `relay` 对象，`url` 指向回调服务的 HTTPS 通知端点（`/wecom/notifications`），`key` 为两端共享的独立随机密钥（32 字节，64 位小写十六进制）。回调服务需要配置相同的 `openKfId` 和 `key`。运行时主动连接通知端点，本机无需开放公网端口。
+
+服务日志出现 `callback_ready` 表示已连通通知端点。企微推送客服事件后，运行时携带事件令牌按游标立即拉取，成功时记录 `callback_synced`。正常连接时每约 5 分钟补拉一次；通知断线时恢复轮询并自动重连。
 
 在客服会话转发一条无敏感内容的记录，单独发 `指令：总结刚才的记录`，验证结果回到这个微信会话。若[回复窗口或条数额度](https://developer.work.weixin.qq.com/document/path/94700)用完，结果留在原出站队列；回到同一会话发 `查结果` 重新领取。通常一条纯文本可直接转发，超过平台的 2048 UTF-8 字节时分条发回。切换凭据时先 `bun run sa unload wechat-kf`，更新文件后再 `bun run sa load wechat-kf`。

@@ -1,4 +1,5 @@
-import { KfApi, KfApiError, pollInterval, readConfig, type KfConfig } from './api.ts';
+import { KfApi, KfApiError, readConfig, type KfConfig } from './api.ts';
+import { runSync } from './sync.ts';
 import { inbound, sendFailure, textParts, transcript } from './protocol.ts';
 import type { Context, Provider } from '../registry.ts';
 import { sendOwnerDM } from '../feishu/reply.ts';
@@ -123,10 +124,10 @@ export function wechatKf(ctx: Context, config: KfConfig, api: KfApi, now = Date.
     return 'sent';
   });
 
-  return async function poll() {
+  return async function poll(token?: string) {
     signal.throwIfAborted();
     const cursor = source.state.get<string>(cursorKey);
-    const page = await api.read(cursor);
+    const page = await api.read(cursor, token);
     signal.throwIfAborted();
     if (page.has_more && (!page.next_cursor || page.next_cursor === cursor)) throw new Error('WeChat KF cursor did not advance');
     source.atomic(() => {
@@ -152,25 +153,9 @@ const start: Provider = async ctx => {
   }
   signal.throwIfAborted();
   const poll = wechatKf(ctx, config, new KfApi(config, signal));
-  let timer: NodeJS.Timeout;
-  let failures = 0;
-  let connected = false;
-  async function tick() {
-    let delay = pollInterval;
-    try {
-      if (await poll()) delay = 3_000;
-      if (failures || !connected) ctx.log('sync_ready');
-      connected = true;
-      failures = 0;
-    } catch (error) {
-      if (signal.aborted) return;
-      ctx.log(error instanceof KfApiError ? `poll_error_${error.code}` : 'poll_failed');
-      delay = Math.min(300_000, pollInterval * 2 ** Math.min(++failures, 4));
-    }
-    if (!signal.aborted) timer = setTimeout(() => { void tick(); }, delay);
-  }
-  signal.addEventListener('abort', () => clearTimeout(timer), { once: true });
-  void tick();
+  void runSync(ctx, config, poll).catch(() => {
+    if (!signal.aborted) ctx.failed();
+  });
 };
 
 export default start;
