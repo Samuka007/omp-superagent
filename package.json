@@ -1,0 +1,17 @@
+{
+  "name": "omp-superagent",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "start": "bun src/runtime.ts",
+    "sa": "bun src/cli.ts",
+    "check": "tsc --noEmit"
+  },
+  "devDependencies": {
+    "@types/bun": "1.4.5",
+    "typescript": "7.0.2"
+  },
+  "dependencies": {
+    "zod": "4"
+  }
+}
