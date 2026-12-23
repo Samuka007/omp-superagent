@@ -51,3 +51,21 @@ bun run sa tickets
    ```
 
 改过 `feishu-replies.json` 后重启运行时；`bun run sa settings` 的设置在运行中生效。接入失败时先核对 CLI 登录用户是否与 `owner` 一致、机器人是否已订阅消息事件。
+
+## 可选：接入企业微信
+
+通过[企业微信智能机器人 API 长连接](https://developer.work.weixin.qq.com/document/path/101463)，使用独立机器人身份收发内部单聊。当前接收名单内成员的普通文本，确认和结果发回同一个机器人单聊。群聊、附件和个人微信聊天不在接入范围内。
+
+1. 由企业超级管理员创建试点智能机器人，在机器人配置中开启「API 模式」→「长连接」，记录 `BotID`、`Secret` 和试点成员的企业微信 `userid`。超级管理员创建的机器人会在消息回调里收到成员的明文 `userid`。
+2. 由部署人员在工作区 `.state/wecom.json` 中写入 `{"botId":"BOT_ID","secret":"BOT_SECRET"}`，文件权限设为 `0600`。用部署环境的密钥管理或受保护的本地编辑器录入实际值，避免把 Secret 放进命令行、聊天、文档或 Git。部署主机需能访问 `wss://openws.work.weixin.qq.com`，每个机器人同时运行一个连接。
+3. 先启动本地模式，再配置名单并加载来源（替换 `USER_ID`）。`sources` 设置会替换整个来源映射；如已配置其他来源，先执行 `bun run sa settings` 查看现有设置，在更新时保留原来的条目。
+
+   ```sh
+   bun run sa settings '{"sources":{"wecom":{"allowed":[{"id":"USER_ID"}]}}}'
+   bun run sa load wecom
+   bun run sa status
+   ```
+
+4. 名单内成员打开机器人单聊，发一条明确的测试请求，检查 `bun run sa inbox` 和 `bun run sa tickets`，并在原单聊确认收到了回执与结果。用不在名单的试点账号发一条文本，确认未进入收件箱。
+
+名单变更立即生效。轮换凭据时先 `bun run sa unload wecom`，更新密钥文件后再 `bun run sa load wecom`；正常断线由 SDK 自动重连。若另一实例接管连接，当前来源停止，排除重复实例后再加载。
