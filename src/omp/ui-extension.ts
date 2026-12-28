@@ -1,6 +1,7 @@
+import { execFileSync } from 'node:child_process';
 import { chmodSync } from 'node:fs';
 import { createConnection, createServer, type Server, type Socket } from 'node:net';
-import { isAbsolute } from 'node:path';
+import { isAbsolute, join } from 'node:path';
 import {
   completionTools, isAction, unsubmitted, validateSubmission, type CompletionContext, type CompletionToolSpec, type TurnResult,
 } from '../app/actions.ts';
@@ -48,15 +49,36 @@ type Dispatch = {
   token: string;
   sockets: Set<Socket>;
   completion: CompletionContext;
+  expiresAt?: number;
   accepted: boolean;
   read: boolean;
 };
 type Listener = { server: Server; sockets: Set<Socket>; ready: boolean };
 
+function restoredLaunch() {
+  const pane = process.env.TERN_PANE;
+  if (process.env.TERN_HIBERNATE_RESUME !== '1' || !pane) return;
+  // Tern resumes with `omp --restore`, omitting the original env arguments.
+  // The daemon retains the launch command; read metadata from our pane without running it.
+  try {
+    const { sessions } = JSON.parse(execFileSync('tern', ['ls', '--json'], { encoding: 'utf8', timeout: 5_000 }));
+    for (const session of sessions) for (const tab of session.tabs) for (const block of tab.blocks) {
+      if (String(block.id) !== pane || typeof block.command !== 'string' || !isAbsolute(block.cwd ?? '')) continue;
+      const match = /^env OMP_SA_UI_SESSION=([\da-f-]+) OMP_SA_UI_ROLE=(main|worker) OMP_SA_UI_TICKET=([\da-f]*) /.exec(block.command);
+      if (!match) return;
+      const dir = join(block.cwd, '.state');
+      const state = `OMP_SA_UI_STATE=${dir}`;
+      const rest = block.command.slice(match[0].length);
+      if (!rest.startsWith(`${state} `) && !rest.startsWith(`'${state.replaceAll("'", "'\\''")}' `)) return;
+      return { OMP_SA_UI_SESSION: match[1], OMP_SA_UI_ROLE: match[2], OMP_SA_UI_TICKET: match[3], OMP_SA_UI_STATE: dir };
+    }
+  } catch { /* No valid launch metadata is available for this pane. */ }
+}
+
 function launchBinding(): { binding: UiBinding; dir: string } | undefined {
-  // Bundled extensions cannot derive the workspace from import.meta.dir or the resumed session's cwd.
-  const { OMP_SA_UI_SESSION: session, OMP_SA_UI_ROLE: role, OMP_SA_UI_TICKET: ticket, OMP_SA_UI_STATE: dir } =
-    process.env;
+  const env = process.env.OMP_SA_UI_SESSION ? process.env : restoredLaunch();
+  if (!env) return;
+  const { OMP_SA_UI_SESSION: session, OMP_SA_UI_ROLE: role, OMP_SA_UI_TICKET: ticket, OMP_SA_UI_STATE: dir } = env;
   if (session?.length !== 36 || !/^[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}$/.test(session) ||
       !dir || !isAbsolute(dir)) return;
   if (role === 'main' && ticket === '') return { binding: { role, session }, dir };
@@ -105,7 +127,7 @@ function deliveryToken(message: Message): string | undefined {
 function send(socket: Socket, id: string, event: DeliveryEvent) {
   if (!socket.writable || socket.destroyed) return;
   const line = `${JSON.stringify({ id, ...event })}\n`;
-  if (event.type === 'result' || event.type === 'error' || event.type === 'pong') socket.end(line);
+  if (event.type === 'result' || event.type === 'error' || event.type === 'pong' || event.type === 'busy') socket.end(line);
   else socket.write(line);
 }
 
@@ -209,9 +231,10 @@ export default function (pi: ExtensionAPI) {
         return respond({ type: 'error', error: 'OMP delivery does not match the session' });
       }
       if (value.op === 'ping') return respond({ type: 'pong' });
-      const { prompt } = value;
+      const { prompt, expiresAt } = value;
       const completion = completionFor(binding, value.completion);
-      if (value.op !== 'deliver' || typeof prompt !== 'string' || !prompt.trim() || !completion) {
+      if (value.op !== 'deliver' || typeof prompt !== 'string' || !prompt.trim() || !completion ||
+          (expiresAt !== undefined && (typeof expiresAt !== 'number' || !Number.isFinite(expiresAt)))) {
         return respond({ type: 'error', error: 'Invalid OMP delivery' });
       }
       const cached = completed.get(id);
@@ -219,6 +242,17 @@ export default function (pi: ExtensionAPI) {
         send(socket, id, { type: 'accepted' });
         send(socket, id, { type: 'read' });
         return respond({ type: 'result', result: cached });
+      }
+      if (binding.role === 'main') {
+        const now = Date.now();
+        if (expiresAt !== undefined && expiresAt <= now) return respond({ type: 'busy' });
+        for (const dispatch of pending.values()) {
+          if (dispatch.expiresAt === undefined || dispatch.expiresAt > now) continue;
+          // A host timeout releases the durable lane, but OMP still owns the native turn.
+          // Let the host retry without queueing more prompts behind the expired turn.
+          if (!ctx.isIdle() || ctx.hasPendingMessages()) return respond({ type: 'busy' });
+          finish(dispatch, { type: 'error', error: 'The OMP delivery did not finish' });
+        }
       }
       const existing = pending.get(id);
       if (existing) {
@@ -236,7 +270,7 @@ export default function (pi: ExtensionAPI) {
       }
 
       const token = crypto.randomUUID();
-      const dispatch: Dispatch = { id, token, completion, sockets: new Set([socket]), accepted: false, read: false };
+      const dispatch: Dispatch = { id, token, completion, expiresAt, sockets: new Set([socket]), accepted: false, read: false };
       subscribed = dispatch;
       pending.set(id, dispatch);
       tracked.set(token, dispatch);
