@@ -117,6 +117,10 @@ export function createEffects({ repo, jobs, engine, signal, settings, run, repli
         if (!turnError) throw error;
         return;
       }
+      if (job.role !== 'worker' && turnError?.message === 'ui_busy') {
+        jobs.retry(job.id, job.attempts, Date.now() + RETRY_BASE_MS);
+        return;
+      }
       const delivery = job.role === 'worker' && turnError instanceof DeliveryFailure;
       // Keep delivery and turn failure streaks separate when an Input finally reaches the worker.
       const attempts = job.role === 'worker' && retryingDelivery !== delivery ? 1 : job.attempts + 1;

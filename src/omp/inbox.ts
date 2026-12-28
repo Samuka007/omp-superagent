@@ -5,9 +5,9 @@ import type { CompletionContext, TurnResult } from '../app/actions.ts';
 export type UiBinding =
   | { role: 'main'; session: string; ticket?: never }
   | { role: 'worker'; session: string; ticket: string };
-export type DeliveryRequest = { op: 'deliver'; id: string; prompt: string; completion: CompletionContext };
+export type DeliveryRequest = { op: 'deliver'; id: string; prompt: string; completion: CompletionContext; expiresAt?: number };
 export type DeliveryEvent =
-  | { type: 'pong' | 'accepted' | 'read' }
+  | { type: 'pong' | 'accepted' | 'read' | 'busy' }
   | { type: 'action'; result: TurnResult }
   | { type: 'result'; result: TurnResult }
   | { type: 'error'; error: string };

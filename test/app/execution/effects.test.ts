@@ -58,7 +58,7 @@ test('failed relays block only later relays of the same kind, including after re
   const calls: string[] = [];
   async function run(job: Job) {
     calls.push(job.id);
-    if (job.id === 'old' && job.attempts === 0) throw new TurnFailure(new Error('ui_busy'));
+    if (job.id === 'old' && job.attempts === 0) throw new TurnFailure(new Error('ui_timeout'));
     jobs.remove(job.id);
   }
   jobs.put('old', 'report', 'first');
@@ -80,6 +80,27 @@ test('failed relays block only later relays of the same kind, including after re
     await effects.wake();
     expect(calls).toEqual(['old', 'candidate', 'old', 'later']);
     expect(jobs.list()).toEqual([]);
+  } finally { await effects.close(); }
+});
+
+test('native main backpressure keeps its failure streak and leaves other roles runnable', async () => {
+  using db = new Database(':memory:');
+  const { jobs, open } = fixture(db);
+  jobs.put('busy', 'report', 'first');
+  jobs.retry('busy', 5, 0);
+  jobs.put('route', 'router', 'second');
+  const effects = open(async job => {
+    if (job.id === 'busy') throw new TurnFailure(new Error('ui_busy'));
+    jobs.remove(job.id);
+  });
+  try {
+    const before = Date.now();
+    await effects.wake();
+    const after = Date.now();
+    expect(jobs.get('route')).toBeNull();
+    expect(jobs.get('busy')).toMatchObject({ attempts: 5, claimed: 0 });
+    expect(jobs.get('busy')!.due).toBeGreaterThanOrEqual(before + RETRY_BASE_MS);
+    expect(jobs.get('busy')!.due).toBeLessThanOrEqual(after + RETRY_BASE_MS);
   } finally { await effects.close(); }
 });
 

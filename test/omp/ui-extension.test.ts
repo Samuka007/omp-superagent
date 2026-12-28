@@ -1,5 +1,5 @@
-import { expect, test } from 'bun:test';
-import { mkdtempSync, rmSync } from 'node:fs';
+import { expect, spyOn, test } from 'bun:test';
+import { mkdtempSync, rmSync, writeFileSync } from 'node:fs';
 import { createConnection } from 'node:net';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
@@ -11,16 +11,28 @@ type API = Parameters<typeof install>[0];
 type Tool = Parameters<API['registerTool']>[0];
 type User = { role: 'user'; attribution: 'agent' | 'user'; content: string };
 
-function withExtension(role: 'main' | 'worker', run: (ui: Fixture) => Promise<void>) {
-  const root = mkdtempSync(join(tmpdir(), 'sa-ui-'));
+function withExtension(role: 'main' | 'worker', run: (ui: Fixture) => Promise<void>, restored = false) {
+  const root = mkdtempSync(join(tmpdir(), 'sa ui-'));
   const session = crypto.randomUUID();
   const ticket = role === 'worker' ? 'a'.repeat(32) : undefined;
-  const config = {
+  const dir = join(root, '.state');
+  const config: Record<string, string | undefined> = {
     OMP_SA_UI_SESSION: session,
     OMP_SA_UI_ROLE: role,
     OMP_SA_UI_TICKET: ticket ?? '',
-    OMP_SA_UI_STATE: join(root, '.state'),
+    OMP_SA_UI_STATE: dir,
   };
+  if (restored) {
+    const command = `env OMP_SA_UI_SESSION=${session} OMP_SA_UI_ROLE=${role} OMP_SA_UI_TICKET=${ticket ?? ''} 'OMP_SA_UI_STATE=${dir}' /usr/bin/omp`;
+    config.SA_TEST_LAYOUT = JSON.stringify({ sessions: [{ tabs: [{ blocks: [
+      { id: 1, cwd: root, command: 'omp unrelated' }, { id: 2, cwd: root, command },
+    ] }] }] });
+    writeFileSync(join(root, 'tern'), '#!/bin/sh\nprintf "%s\\n" "$SA_TEST_LAYOUT"\n', { mode: 0o700 });
+    config.PATH = `${root}:${process.env.PATH}`;
+    config.TERN_PANE = '2';
+    config.TERN_HIBERNATE_RESUME = '1';
+    for (const key of Object.keys(config)) if (key.startsWith('OMP_SA_UI_')) config[key] = undefined;
+  }
   const handlers = new Map<string, (event: unknown) => unknown>();
   const tools = new Map<string, Tool>();
   const queue: User[] = [];
@@ -36,7 +48,8 @@ function withExtension(role: 'main' | 'worker', run: (ui: Fixture) => Promise<vo
   let rejectEnqueue = false;
   const previous = Object.entries(config).map(([key, value]) => {
     const previousValue = process.env[key];
-    process.env[key] = value;
+    if (value === undefined) delete process.env[key];
+    else process.env[key] = value;
     return [key, previousValue] as const;
   });
   try {
@@ -57,11 +70,11 @@ function withExtension(role: 'main' | 'worker', run: (ui: Fixture) => Promise<vo
   }
 
   const socketPath = join(root, '.state', `v4-${session}.sock`);
-  function deliver(id: string, completion: CompletionContext) {
+  function deliver(id: string, completion: CompletionContext, expiresAt?: number) {
     const socket = createConnection(socketPath).setEncoding('utf8');
     const lines = createInterface({ input: socket })[Symbol.asyncIterator]();
     socket.once('connect', () => socket.write(`${JSON.stringify({
-      id, op: 'deliver', role, session, ticket, prompt: 'Same prompt', completion,
+      id, op: 'deliver', role, session, ticket, prompt: 'Same prompt', completion, expiresAt,
     })}\n`));
     return {
       async next() {
@@ -86,7 +99,8 @@ function withExtension(role: 'main' | 'worker', run: (ui: Fixture) => Promise<vo
   return (async () => {
     try {
       await emit('session_start');
-      await run({ emit, deliver, start, submit, queue, failEnqueue: fail => { rejectEnqueue = fail; } });
+      await run({ emit, deliver, start, submit, queue, idle: () => { running = false; },
+        failEnqueue: fail => { rejectEnqueue = fail; } });
     } finally {
       emit('session_shutdown');
       rmSync(root, { recursive: true, force: true });
@@ -96,8 +110,9 @@ function withExtension(role: 'main' | 'worker', run: (ui: Fixture) => Promise<vo
 
 type Fixture = {
   emit(hook: string, event?: unknown): unknown;
-  deliver(id: string, completion: CompletionContext): { next(): Promise<unknown>; disconnect(): void };
+  deliver(id: string, completion: CompletionContext, expiresAt?: number): { next(): Promise<unknown>; disconnect(): void };
   start(): User;
+  idle(): void;
   submit(tool: string, args: unknown, signal?: AbortSignal): Promise<{ content: [{ text: string }]; isError?: true }>;
   queue: readonly User[];
   failEnqueue(fail: boolean): void;
@@ -205,6 +220,51 @@ test('an enqueue rejection and a native abort leave the same delivery retryable'
     expect(await retry.next()).toEqual({ id: 'retry', type: 'read' });
     expect((await submit('sa_decide', firstDecision)).isError).toBeUndefined();
     expect(await retry.next()).toEqual({ id: 'retry', type: 'result', result: firstDecision });
+  }));
+
+test('a restored Tern pane binds its own main session and receives a routing prompt', () =>
+  withExtension('main', async ({ deliver, start, submit }) => {
+    const stream = deliver('after-wake', { stage: 'candidate' });
+    expect(await stream.next()).toEqual({ id: 'after-wake', type: 'accepted' });
+    start();
+    expect(await stream.next()).toEqual({ id: 'after-wake', type: 'read' });
+    expect((await submit('sa_decide', firstDecision)).isError).toBeUndefined();
+    expect(await stream.next()).toEqual({ id: 'after-wake', type: 'result', result: firstDecision });
+  }, true));
+
+test('an expired native main turn defers same and different IDs without adding to the OMP queue', () =>
+  withExtension('main', async ({ deliver, start, idle, submit, queue }) => {
+    const stage = { stage: 'candidate' } as const;
+    let now = Date.now();
+    const clock = spyOn(Date, 'now').mockImplementation(() => now);
+    try {
+      const expiresAt = now + 1;
+      const expired = deliver('old', stage, expiresAt);
+      expect(await expired.next()).toEqual({ id: 'old', type: 'accepted' });
+      now = expiresAt;
+      expect(await deliver('new', stage).next()).toEqual({ id: 'new', type: 'busy' });
+      start();
+      expect(await expired.next()).toEqual({ id: 'old', type: 'read' });
+      expired.disconnect();
+      expect(await deliver('old', stage).next()).toEqual({ id: 'old', type: 'busy' });
+      expect(await deliver('new', stage).next()).toEqual({ id: 'new', type: 'busy' });
+      expect(queue).toEqual([]);
+
+      expect((await submit('sa_decide', firstDecision)).isError).toBeUndefined();
+      const replay = deliver('old', stage);
+      expect(await replay.next()).toEqual({ id: 'old', type: 'accepted' });
+      expect(await replay.next()).toEqual({ id: 'old', type: 'read' });
+      expect(await replay.next()).toEqual({ id: 'old', type: 'result', result: firstDecision });
+      idle();
+      expect(await deliver('new', stage, expiresAt).next()).toEqual({ id: 'new', type: 'busy' });
+      expect(queue).toEqual([]);
+      const next = deliver('new', stage, now + 1);
+      expect(await next.next()).toEqual({ id: 'new', type: 'accepted' });
+      start();
+      expect(await next.next()).toEqual({ id: 'new', type: 'read' });
+      await submit('sa_decide', firstDecision);
+      expect(await next.next()).toEqual({ id: 'new', type: 'result', result: firstDecision });
+    } finally { clock.mockRestore(); }
   }));
 
 test('assistant JSON cannot become a routing decision', () => withExtension('main', async ({ deliver, start, emit }) => {

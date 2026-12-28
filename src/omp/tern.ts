@@ -18,7 +18,7 @@ const launches = new Map<string, Promise<void>>();
 type Role = UiBinding['role'];
 type PingRequest = { op: 'ping'; id: 'ping' };
 
-type Failure = 'ui_invalid_session' | 'ui_aborted' | 'ui_timeout' | 'ui_socket_failed' | 'ui_signal_failed'
+type Failure = 'ui_invalid_session' | 'ui_aborted' | 'ui_timeout' | 'ui_busy' | 'ui_socket_failed' | 'ui_signal_failed'
   | 'ui_response_closed' | 'ui_response_invalid' | 'ui_agent_failed' | 'ui_tern_failed' | 'ui_tern_launch_failed';
 
 class UiError extends Error {
@@ -58,50 +58,60 @@ function blockId(value: unknown) {
 }
 
 type Layout = {
-  sessions: { shown: boolean; tabs: { shown: boolean; blocks: { id: unknown; focused: boolean }[] }[] }[];
+  sessions: { shown: boolean; tabs: { shown: boolean; blocks: {
+    id: unknown; focused: boolean; command?: string; live?: boolean; hibernated?: boolean;
+  }[] }[] }[];
 };
 
-async function focusState(signal: AbortSignal, previous?: string) {
-  try {
-    const { sessions } = JSON.parse(await tern(['ls', '--json'], signal)) as Layout;
-    let focused: string | undefined;
-    let hasPrevious = false;
-    for (const session of sessions) for (const tab of session.tabs) for (const block of tab.blocks) {
-      const id = blockId(block.id);
-      if (previous && id === previous) hasPrevious = true;
-      if (session.shown === true && tab.shown === true && block.focused === true) {
-        if (focused || !id) return;
-        focused = id;
-      }
+async function paneState(signal: AbortSignal, binding: UiBinding, previous?: string) {
+  const { sessions } = JSON.parse(await tern(['ls', '--json'], signal)) as Layout;
+  const prefix = `env OMP_SA_UI_SESSION=${binding.session} `;
+  let focused: string | undefined;
+  let hasPrevious = false;
+  let existing: { id: string; hibernated: boolean } | undefined;
+  for (const session of sessions) for (const tab of session.tabs) for (const block of tab.blocks) {
+    const id = blockId(block.id);
+    if (previous && id === previous) hasPrevious = true;
+    if (session.shown && tab.shown && block.focused) focused = id;
+    if (id && (block.live || block.hibernated) && block.command?.startsWith(prefix)) {
+      existing = { id, hibernated: block.hibernated === true };
     }
-    return { focused, hasPrevious };
-  } catch {
-    signal.throwIfAborted();
   }
+  return { focused, hasPrevious, existing };
 }
 
 async function launch(binding: UiBinding, system: string, signal: AbortSignal) {
-  const omp = Bun.which('omp');
-  if (!omp) throw new UiError('ui_tern_launch_failed');
-  const previous = (await focusState(signal))?.focused;
-  const result = await tern([
-    'new', 'tab', 'sa-main', '--json', '--cwd', workspaceRoot, '--', 'env',
-    `OMP_SA_UI_SESSION=${binding.session}`, `OMP_SA_UI_ROLE=${binding.role}`,
-    `OMP_SA_UI_TICKET=${binding.ticket ?? ''}`, `OMP_SA_UI_STATE=${stateDir}`,
-    omp, `--session-id=${binding.session}`, `--extension=${extension}`, `--append-system-prompt=${system}`,
-  ], signal, 'ui_tern_launch_failed');
-  const id = blockId(objectFromJson(result, 'ui_tern_launch_failed').block);
-  if (!id) throw new UiError('ui_tern_launch_failed');
+  const { focused: previous, existing } = await paneState(signal, binding);
+  let id: string;
+  if (existing) {
+    // Join a pane that's already starting, or wake it without taking a second session lease.
+    if (!existing.hibernated) return;
+    id = existing.id;
+    await tern(['focus', id], signal);
+  } else {
+    const omp = Bun.which('omp');
+    if (!omp) throw new UiError('ui_tern_launch_failed');
+    const result = await tern([
+      'new', 'tab', 'sa-main', '--json', '--cwd', workspaceRoot, '--', 'env',
+      `OMP_SA_UI_SESSION=${binding.session}`, `OMP_SA_UI_ROLE=${binding.role}`,
+      `OMP_SA_UI_TICKET=${binding.ticket ?? ''}`, `OMP_SA_UI_STATE=${stateDir}`,
+      omp, `--session-id=${binding.session}`, `--extension=${extension}`, `--append-system-prompt=${system}`,
+    ], signal, 'ui_tern_launch_failed');
+    const created = blockId(objectFromJson(result, 'ui_tern_launch_failed').block);
+    if (!created) throw new UiError('ui_tern_launch_failed');
+    id = created;
+  }
 
   if (previous && previous !== id) {
     // Restore even if the launch was cancelled just after Tern created its block.
     // Do not move focus if the user has already moved it elsewhere.
     const cleanup = AbortSignal.timeout(5_000);
     try {
-      const now = await focusState(cleanup, previous);
-      if (now?.focused === id && now.hasPrevious) await tern(['focus', previous], cleanup);
+      const now = await paneState(cleanup, binding, previous);
+      if (now.focused === id && now.hasPrevious) await tern(['focus', previous], cleanup);
     } catch { /* Best effort when the previous block is no longer available. */ }
   }
+  if (existing) return;
   const name = binding.role === 'main' ? 'SA · Orchestrator' : `SA · Worker · ${binding.ticket.slice(0, 8)}`;
   const testRun = process.env.OMP_SA_TEST_RUN;
   await tern(['rename', id, testRun ? `${testRun} · ${name}` : name], signal).catch(() => signal.throwIfAborted());
@@ -146,6 +156,7 @@ function tryRequest(binding: UiBinding, request: PingRequest | DeliveryRequest, 
         return false;
       }
       if (events) {
+        if (frame.type === 'busy' && binding.role === 'main' && !accepted) throw new UiError('ui_busy');
         if (frame.type === 'accepted' && !accepted) {
           accepted = true;
           events.accepted();
@@ -208,7 +219,12 @@ async function launchReady(binding: UiBinding, system: string, signal: AbortSign
   signal.addEventListener('abort', abort, { once: true });
 
   // Join both promises before either can reject. The spawn cannot race listen().
-  const launched = bound.promise.then(() => launch(binding, system, AbortSignal.any([signal, cancel.signal])));
+  const launched = bound.promise.then(async () => {
+    const startup = AbortSignal.any([signal, cancel.signal]);
+    await launch(binding, system, startup);
+    // An existing pane can bind its inbox between the initial probe and listen().
+    if (await tryRequest(binding, { op: 'ping', id: 'ping' }, startup)) ready.resolve();
+  });
   const complete = Promise.all([launched, ready.promise]);
   try {
     try { server.listen(up, bound.resolve); } catch { error(); }
@@ -264,16 +280,19 @@ export function ensureMain(session: string, system: string, signal: AbortSignal)
   return bounded(signal, mainTimeoutMs, abort => ensureSession(bindingFor('main', session), system, abort));
 }
 
-export function uiTurn(role: Role, session: string, prompt: string, system: string, abort: AbortSignal,
+export async function uiTurn(role: Role, session: string, prompt: string, system: string, abort: AbortSignal,
   ticket: string | undefined, completion: CompletionContext, events: DeliveryEvents): Promise<TurnResult> {
-  return bounded(abort, role === 'worker' ? workerTimeoutMs : mainTimeoutMs, async signal => {
-    const binding = bindingFor(role, session, ticket);
-    const request: DeliveryRequest = { op: 'deliver', id: events.id, prompt, completion };
-    const response = await tryRequest(binding, request, signal, events);
-    if (response !== undefined) return response;
-    await ensureSession(binding, system, signal);
-    const result = await tryRequest(binding, request, signal, events);
-    if (result === undefined) throw new UiError('ui_socket_failed');
-    return result;
-  });
+  const binding = bindingFor(role, session, ticket);
+  const timeoutMs = role === 'worker' ? workerTimeoutMs : mainTimeoutMs;
+  const deliver = () => {
+    const request: DeliveryRequest = { op: 'deliver', id: events.id, prompt, completion,
+      ...(role === 'main' && { expiresAt: Date.now() + timeoutMs }) };
+    return bounded(abort, timeoutMs, signal => tryRequest(binding, request, signal, events));
+  };
+  const response = await deliver();
+  if (response !== undefined) return response;
+  await bounded(abort, mainTimeoutMs, signal => ensureSession(binding, system, signal));
+  const result = await deliver();
+  if (result === undefined) throw new UiError('ui_socket_failed');
+  return result;
 }
